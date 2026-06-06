@@ -1,0 +1,1321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Mahjong</title>
+  <script src="https://unpkg.com/@daily-co/daily-js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@400;700&display=swap');
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --felt:        #1b4d35;
+      --felt-dark:   #132e20;
+      --gold:        #c9a84c;
+      --gold-dim:    rgba(201,168,76,0.25);
+      --ivory:       #f5f0e8;
+      --tile-bg:     #f7f2e6;
+      --tile-border: #b89a5a;
+      --shadow:      rgba(0,0,0,0.4);
+      --radius:      8px;
+      --panel:       rgba(0,0,0,0.22);
+      --sidebar-w:   210px;
+    }
+
+    body {
+      font-family: 'Noto Serif JP', serif;
+      background: var(--felt);
+      color: var(--ivory);
+      min-height: 100vh;
+    }
+
+    h2 { font-size: 1.05rem; color: var(--gold); margin-bottom: 8px; }
+
+    .screen { display: none; }
+    .screen.active { display: block; }
+
+    input[type="text"] {
+      background: rgba(255,255,255,.10);
+      border: 1px solid var(--gold);
+      border-radius: 4px; color: var(--ivory);
+      font-family: inherit; font-size: .95rem;
+      padding: 7px 11px; width: 100%; margin-bottom: 8px; outline: none;
+    }
+    input::placeholder { color: rgba(245,240,232,.4); }
+    input:focus { border-color:#e8c96a; background:rgba(255,255,255,.16); }
+
+    button {
+      font-family:inherit; font-size:.88rem;
+      padding:7px 16px; border-radius:4px;
+      border:1px solid var(--gold); cursor:pointer;
+      transition:background .15s, transform .1s;
+      margin:2px 2px 2px 0;
+    }
+    button:active { transform:scale(.97); }
+    button:disabled { opacity:.35; cursor:default; }
+    .btn-primary   { background:var(--gold); color:#1a1200; font-weight:700; }
+    .btn-primary:hover:not(:disabled)   { background:#e8c96a; }
+    .btn-secondary { background:transparent; color:var(--gold); }
+    .btn-secondary:hover:not(:disabled) { background:rgba(201,168,76,.14); }
+    .btn-danger    { background:transparent; color:#e07070; border-color:#e07070; }
+    .btn-danger:hover:not(:disabled)    { background:rgba(224,112,112,.12); }
+    .btn-sit { background:rgba(100,200,120,.18); color:#8de8a8; border-color:#5ab870; font-size:.75rem; padding:3px 9px; }
+    .btn-sit:hover { background:rgba(100,200,120,.30); }
+
+    #toast {
+      position:fixed; bottom:20px; left:50%; transform:translateX(-50%);
+      background:#9b2020; color:#fff; padding:8px 20px; border-radius:6px;
+      font-size:.85rem; opacity:0; transition:opacity .3s; pointer-events:none; z-index:200;
+    }
+    #toast.show { opacity:1; }
+
+    /* ── Entry ── */
+    #screen-entry { display:none; align-items:center; justify-content:center; min-height:100vh; }
+    #screen-entry.active { display:flex; }
+    .entry-card {
+      background:var(--panel); border:1px solid var(--gold-dim);
+      border-radius:var(--radius); padding:36px 32px; width:340px; text-align:center;
+    }
+    .entry-card h1 { font-size:2rem; color:var(--gold); letter-spacing:.08em; margin-bottom:20px; text-shadow:0 2px 8px rgba(0,0,0,.4); }
+
+    /* ── Game list ── */
+    #screen-list { max-width:780px; margin:0 auto; padding:28px 16px 40px; }
+    #screen-list.active { display:block; }
+    .list-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
+    .list-title  { font-size:1.6rem; color:var(--gold); letter-spacing:.06em; text-shadow:0 2px 6px rgba(0,0,0,.4); }
+    .ngrok-row {
+      display:flex; gap:8px; align-items:center;
+      background:rgba(0,0,0,.18); border:1px solid var(--gold-dim);
+      border-radius:var(--radius); padding:8px 12px; margin-bottom:14px;
+    }
+    .ngrok-row label { font-size:.75rem; color:var(--gold); white-space:nowrap; }
+    .ngrok-row input { margin:0; flex:1; font-size:.85rem; padding:5px 9px; }
+    .game-row {
+      display:flex; align-items:center; gap:12px;
+      background:var(--panel); border:1px solid var(--gold-dim);
+      border-radius:var(--radius); padding:13px 16px; margin-bottom:8px;
+      cursor:pointer; transition:border-color .15s, background .15s;
+    }
+    .game-row:hover { border-color:var(--gold); background:rgba(0,0,0,.32); }
+    .game-row-name  { flex:1; font-size:.97rem; color:var(--gold); }
+    .game-row-meta  { font-size:.75rem; opacity:.6; }
+    .game-row-state { font-size:.7rem; padding:2px 8px; border-radius:3px; border:1px solid; }
+    .state-waiting  { color:#8de8a8; border-color:#5ab870; background:rgba(90,184,112,.12); }
+    .state-playing  { color:#e8c96a; border-color:var(--gold); background:rgba(201,168,76,.12); }
+    .state-finished { color:#aaa; border-color:#666; background:rgba(100,100,100,.12); }
+    .no-games { text-align:center; opacity:.4; padding:28px 0; font-size:.92rem; }
+    .create-form {
+      background:var(--panel); border:1px solid var(--gold-dim);
+      border-radius:var(--radius); padding:18px; margin-top:14px; display:none;
+    }
+
+    /* ── Game screen: two columns ── */
+    #screen-game { display:none; }
+    #screen-game.active {
+      display:grid;
+      grid-template-columns: var(--sidebar-w) 1fr;
+      height: 100vh;
+      overflow: hidden; /* sidebar clips, board-area scrolls */
+    }
+
+    /* ── Sidebar ── */
+    #sidebar {
+      background:var(--felt-dark); border-right:1px solid var(--gold-dim);
+      display:flex; flex-direction:column; padding:16px 12px; gap:12px; overflow-y:auto;
+    }
+    #sidebar h1 { font-size:1.3rem; color:var(--gold); letter-spacing:.08em; text-align:center; text-shadow:0 2px 6px rgba(0,0,0,.5); }
+    .sidebar-section {
+      background:var(--panel); border:1px solid var(--gold-dim);
+      border-radius:var(--radius); padding:10px;
+    }
+    .sidebar-section h3 { font-size:.7rem; color:var(--gold); opacity:.8; text-transform:uppercase; letter-spacing:.06em; margin-bottom:6px; }
+    #sidebar-game-title { font-size:.88rem; color:var(--gold); word-break:break-word; }
+    #sidebar-turn       { font-size:.78rem; margin-top:4px; opacity:.75; }
+
+    /* game-over banner inside sidebar */
+    #game-over-banner {
+      display:none;
+      background:rgba(201,168,76,.15);
+      border:1px solid var(--gold);
+      border-radius:var(--radius);
+      padding:10px; text-align:center;
+    }
+    #game-over-banner.show { display:block; }
+    #game-over-banner .go-title { font-size:1rem; color:var(--gold); margin-bottom:4px; }
+    #game-over-banner .go-msg   { font-size:.78rem; opacity:.8; }
+
+    .invite-link-text { font-size:.68rem; color:#b8ddb8; word-break:break-all; line-height:1.4; margin-bottom:6px; }
+    #spectator-list   { list-style:none; }
+    #spectator-list li { font-size:.78rem; opacity:.7; padding:2px 0; }
+    #log { font-size:.72rem; color:rgba(245,240,232,.6); max-height:160px; overflow-y:auto; line-height:1.5; }
+    #log p { margin-bottom:1px; }
+    #sidebar-controls { display:flex; flex-direction:column; gap:4px; }
+    #sidebar-controls button { width:100%; margin:0; }
+
+    /* ── Board area ── */
+    #board-area { overflow-y:auto; overflow-x:hidden; padding:4px 8px 8px; display:flex; flex-direction:column; gap:4px; min-width:0; }
+
+    /* Board: flex column — top / center / sides+bottom */
+    #board { display:flex; flex-direction:column; gap:4px; width:100%; min-width:0; }
+
+    /* Top opponent: centred row */
+    .seat-top {
+      display:flex; flex-direction:column; align-items:center;
+    }
+
+    /* Middle row: table center */
+    .board-center {
+      display:flex; flex-direction:column; align-items:center; gap:4px;
+      flex:1;
+    }
+
+
+    /* Lower half: left cam | left-tiles ··· right-tiles | right cam, then my row */
+    #lower-half { display:flex; flex-direction:column; gap:4px; }
+
+    /* Side players row — sits directly above my tiles */
+    #side-row {
+      display:flex; align-items:center; gap:8px;
+    }
+    .seat-left  { display:flex; flex-direction:column; align-items:flex-start; flex-shrink:0; }
+    .seat-right { display:flex; flex-direction:column; align-items:flex-end;   flex-shrink:0; }
+    /* Side seat inner: cam+name stacked, hand below */
+    .side-seat-inner { display:flex; flex-direction:column; align-items:center; gap:4px; }
+    /* Right player DOM is [hand][cam], reverse so cam stays on top */
+    .seat-right .side-seat-inner { flex-direction:column-reverse; }
+    .side-cam-col    { display:flex; flex-direction:column; align-items:center; flex-shrink:0; }
+    /* Side hands: compact horizontal wrap of tiny face-down tiles */
+    #hand-left, #hand-right { display:flex; flex-direction:row; flex-wrap:wrap; gap:2px; overflow:hidden; justify-content:center; max-width:130px; }
+    #hand-left .tile, #hand-right .tile { transform:none; }
+    #hand-left .tile.sm, #hand-right .tile.sm { width:8px; height:11px; border-radius:2px; box-shadow:none; }
+    /* Side hands: single nowrap scrollable row, tiles small */
+    .side-hand {
+      display:flex; flex-wrap:nowrap; gap:3px;
+      overflow-x:auto; padding:4px 0;
+    }
+
+    /* My seat row */
+    .seat-bottom { display:flex; flex-direction:column; align-items:center; }
+
+    .seat-panel {
+      padding:4px; text-align:center; position:relative;
+    }
+    /* subtle glow on active turn — no box */
+    .seat-panel.active-turn .player-name { color:#ffe080; text-shadow:0 0 8px rgba(201,168,76,.7); }
+    .seat-panel.empty-seat  { opacity:.45; }
+
+    .seat-wind-badge { position:absolute; top:5px; left:6px; font-size:.6rem; color:var(--gold); opacity:.65; }
+    .player-name { font-size:.78rem; color:var(--gold); margin:1px 0 3px; min-height:1em; }
+
+    /* Video: 3:4, 130px tall for opponents, smaller for self */
+    .seat-video {
+      width:auto; height:130px; aspect-ratio:3/4;
+      background:#0a2218; border-radius:4px;
+      margin:0 auto 3px; overflow:hidden; position:relative;
+    }
+    /* My own camera smaller */
+    #video-bottom { height:75px; }
+    .seat-video video { width:100%; height:100%; object-fit:cover; display:block; }
+    .no-video-icon { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:2rem; opacity:.2; }
+    .seat-video.has-video .no-video-icon { display:none; }
+    .disconnected-overlay {
+      display:none; position:absolute; inset:0;
+      background:rgba(0,0,0,.55); align-items:center; justify-content:center;
+      font-size:.68rem; color:#e07070; border-radius:4px;
+    }
+    .seat-panel.disconnected .disconnected-overlay { display:flex; }
+
+    /* ── Tiles ── */
+    .tile {
+      display:inline-flex; align-items:center; justify-content:center;
+      background:var(--tile-bg); border:1.5px solid var(--tile-border);
+      border-radius:5px; color:#1a1a1a;
+      width:87px; height:117px;
+      box-shadow:2px 3px 6px var(--shadow);
+      flex-direction:column; line-height:1.1; user-select:none; cursor:default;
+      flex-shrink:0;
+    }
+    .tile .si { font-size:2.5rem; }
+    .tile .tv { font-size:1rem; color:#666; }
+    .tile.man .si    { color:#c0392b; }
+    .tile.pin .si    { color:#27648c; }
+    .tile.sou .si    { color:#1a6640; }
+    .tile.wind .si   { color:#555; }
+    .tile.dragon .si { color:#7b2d8b; }
+
+    /* Selectable (your turn) */
+    .tile.sel { cursor:pointer; transition:transform .12s; }
+    .tile.sel:hover { transform:translateY(-12px); border-color:var(--gold); }
+
+    /* Face-down: flat green matching wall tiles, no gradient lines */
+    .tile.fd { background:#1b5035; border-color:#1a4030; color:transparent; }
+
+    /* Small face-down for opponents and discard pile */
+    .tile.sm { width:22px; height:30px; }
+    .tile.sm .si { font-size:.75rem; }
+    .tile.sm .tv { display:none; }
+    /* Discard pile tiles: same size as opponent face-down tiles */
+    .tile.disc { width:66px; height:90px; }
+    .tile.disc .si { font-size:2rem; }
+    .tile.disc .tv { font-size:.8rem; }
+
+    /* Wildcard tile glow */
+    .wildcard-tile { box-shadow: 0 0 8px rgba(201,168,76,.7) !important; border-color: var(--gold) !important; }
+
+    /* Claim bar — appears after a discard */
+    #claim-bar {
+      display:none; position:fixed; bottom:0; left:var(--sidebar-w); right:0;
+      background:rgba(10,30,18,.95); border-top:1px solid var(--gold-dim);
+      padding:10px 16px; z-index:50;
+      display:none; align-items:center; gap:10px; flex-wrap:wrap;
+    }
+    #claim-bar.show { display:flex; }
+    #claim-bar .claim-label { font-size:.82rem; color:var(--gold); flex-shrink:0; }
+    .claim-tile-select { cursor:pointer; opacity:.6; transition:opacity .1s, transform .1s; }
+    .claim-tile-select.chosen { opacity:1; transform:translateY(-6px); border-color:var(--gold); }
+
+    /* Melds displayed below each hand */
+    .melds {
+      display:flex; flex-wrap:wrap; gap:4px;
+      justify-content:center; margin-top:3px;
+    }
+    .meld {
+      display:flex; gap:2px;
+      background:rgba(201,168,76,.1);
+      border:1px solid var(--gold-dim);
+      border-radius:4px; padding:3px 4px;
+    }
+    .meld-label {
+      font-size:.6rem; color:var(--gold); opacity:.7;
+      align-self:flex-end; margin-right:2px;
+    }
+
+    /* Pending discard highlight in discard pile */
+    .disc-pending { outline:2px solid var(--gold); border-radius:2px; }
+
+    /* Drag indicators */
+    .tile.dragging-source { opacity: .25; }
+    /* Tiles adjacent to drop point spread apart with margin */
+    .tile.gap-before { margin-left:  66px; transition: margin .15s ease; }
+    .tile.gap-after  { margin-right: 66px; transition: margin .15s ease; }
+    /* drop-target moved to .board-center */
+
+    /* My hand: single scrollable row */
+    #hand-bottom {
+      display:flex; flex-wrap:nowrap; gap:6px;
+      overflow-x:auto; padding:4px 2px 6px;
+      justify-content:center;
+      min-width:0; max-width:100%;
+    }
+    /* Top hand: nowrap horizontal row */
+    #hand-top { display:flex; flex-wrap:nowrap; gap:3px; overflow-x:auto; margin-bottom:4px; }
+    /* Left/right hands: vertical column */
+    #hand-left, #hand-right { display:flex; flex-direction:column; gap:3px; overflow-y:auto; }
+    .hand { display:flex; flex-wrap:nowrap; gap:3px; overflow-x:auto; margin-bottom:4px; }
+
+    /* ── Table grid: left-col | center-col | right-col ── */
+    #table-grid {
+      display:flex; flex-direction:row; gap:4px; align-items:stretch;
+      margin:0 auto; width:fit-content;
+    }
+    #left-col {
+      display:flex; flex-direction:row; align-items:flex-start; gap:4px; flex-shrink:0;
+    }
+    #right-col {
+      display:flex; flex-direction:row; align-items:flex-start; gap:4px; flex-shrink:0;
+    }
+    #center-col {
+      flex:0 0 380px; display:flex; flex-direction:column; align-items:stretch; gap:2px;
+    }
+
+    /* Wall rows (top/bottom): horizontal */
+    .wall-row {
+      display:flex; flex-wrap:nowrap; gap:2px;
+      overflow:hidden; justify-content:center;
+    }
+    /* Wall columns (left/right): vertical stack of tiles laid on side */
+    .wall-col {
+      display:flex; flex-direction:column; gap:2px;
+      flex-shrink:0; overflow:hidden;
+    }
+
+    /* Wall tile base: portrait 14×20 */
+    .wall-tile {
+      background:linear-gradient(135deg,#2e6e4e 25%,#1b5035 75%);
+      border:1px solid #1a4030;
+      border-radius:3px; flex-shrink:0;
+    }
+    /* Top/bottom wall tiles: portrait */
+    .wall-row .wall-tile { width:14px; height:20px; }
+    /* Side wall tiles: landscape (rotated — swap w/h, use margin trick) */
+    .wall-col .wall-tile {
+      width:20px; height:14px;
+    }
+
+    #discards {
+      flex:1;
+      display:flex; flex-wrap:wrap; gap:3px;
+      justify-content:center; align-content:center;
+      padding:6px; min-height:60px;
+    }
+    /* Drop zone: full board-center (center-col) */
+    .board-center { cursor:default; }
+    #center-col.drop-target #discards {
+      outline: 2px dashed rgba(201,168,76,.5);
+      border-radius:6px;
+    }
+
+    /* My row: melds left, seat centered */
+    #my-row { display:flex; flex-direction:row; align-items:flex-start; gap:8px; justify-content:center; }
+    #my-melds { display:flex; flex-direction:column; gap:4px; flex-shrink:0; min-width:0; }
+    .seat-bottom { align-items:center !important; }
+
+    /* Flowers strip */
+    .flowers { display:flex; gap:3px; flex-wrap:wrap; justify-content:center; margin-top:3px; }
+    .flower-tile {
+      font-size:.85rem; background:rgba(201,168,76,.15);
+      border:1px solid var(--gold-dim); border-radius:3px;
+      padding:1px 4px; color:var(--gold);
+    }
+
+    /* Balance badge */
+    .balance-badge {
+      font-size:.7rem; color:rgba(245,240,232,.6); margin-top:2px;
+    }
+    .balance-badge.positive { color:#8de8a8; }
+    .balance-badge.negative { color:#e07070; }
+
+    /* Settlement overlay */
+    #settlement-overlay {
+      display:none; position:fixed; inset:0;
+      background:rgba(0,0,0,.78);
+      align-items:center; justify-content:center; z-index:60;
+    }
+    #settlement-overlay.show { display:flex; }
+    .settlement-box {
+      background:#132e20; border:1px solid var(--gold);
+      border-radius:10px; padding:28px 36px; min-width:300px;
+    }
+    .settlement-box h2 { font-size:1.2rem; color:var(--gold); margin-bottom:14px; text-align:center; }
+    .settlement-row {
+      display:flex; justify-content:space-between; gap:20px;
+      font-size:.88rem; padding:5px 0;
+      border-bottom:1px solid rgba(255,255,255,.07);
+    }
+    .settlement-row:last-child { border:none; }
+    .settlement-row .from { opacity:.65; }
+    .settlement-row .amount { color:#8de8a8; font-weight:500; }
+    .settlement-row .amount.neg { color:#e07070; }
+    .balance-table { margin-top:14px; }
+    .bal-row { display:flex; justify-content:space-between; font-size:.82rem; padding:3px 0; }
+    .bal-row .bal-val { font-weight:500; }
+    .bal-row .bal-val.pos { color:#8de8a8; }
+    .bal-row .bal-val.neg { color:#e07070; }
+  </style>
+</head>
+<body>
+
+<!-- Entry -->
+<div id="screen-entry" class="screen active">
+  <div class="entry-card">
+    <h1>🀄 Mahjong</h1>
+    <input type="text" id="input-name" placeholder="Your name" maxlength="20"/>
+    <button class="btn-primary" style="width:100%;" onclick="identify()">Enter</button>
+  </div>
+</div>
+
+<!-- Game list -->
+<div id="screen-list" class="screen">
+  <div class="list-header">
+    <span class="list-title">🀄 Mahjong</span>
+    <button class="btn-primary" onclick="showCreateModal()">+ New game</button>
+  </div>
+  <div class="ngrok-row">
+    <label>ngrok URL</label>
+    <input type="text" id="ngrok-input" placeholder="https://abc123.ngrok-free.app" oninput="updateInviteLink()"/>
+    <button class="btn-secondary" style="padding:5px 10px;" onclick="clearNgrok()">Clear</button>
+  </div>
+  <div id="games-container"><div class="no-games">No games yet — create one!</div></div>
+  <div id="create-form" class="create-form">
+    <h2>New game</h2>
+    <input type="text" id="input-game-name" placeholder="Game name (optional)"/>
+    <button class="btn-primary" onclick="createGame()">Create</button>
+    <button class="btn-secondary" onclick="hideCreateModal()">Cancel</button>
+  </div>
+</div>
+
+<!-- Game board -->
+<div id="screen-game" class="screen">
+  <div id="sidebar">
+    <h1>🀄 Mahjong</h1>
+
+    <!-- game-over banner -->
+    <div id="game-over-banner">
+      <div class="go-title" id="go-title"></div>
+      <div class="go-msg"   id="go-msg"></div>
+    </div>
+
+    <div class="sidebar-section">
+      <h3>Game</h3>
+      <div id="sidebar-game-title">—</div>
+      <div id="sidebar-turn"></div>
+      <div id="sidebar-wildcard" style="display:none;margin-top:6px;">
+        <span style="font-size:.68rem;color:rgba(201,168,76,.65);">Wildcard</span>
+        <div id="wildcard-tile-display" style="display:inline-flex;margin-left:6px;vertical-align:middle;"></div>
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <h3>Invite link</h3>
+      <input type="text" id="ngrok-input-game" placeholder="ngrok URL (optional)"
+             style="font-size:.7rem;padding:5px 8px;margin-bottom:6px;"
+             oninput="updateInviteLink()"/>
+      <div class="invite-link-text" id="invite-link-display"></div>
+      <button class="btn-secondary" style="width:100%;font-size:.75rem;padding:5px;" onclick="copyInviteLink()">Copy link</button>
+    </div>
+
+    <div class="sidebar-section">
+      <h3>👁 Watching</h3>
+      <ul id="spectator-list"></ul>
+    </div>
+
+    <div class="sidebar-section" style="flex:1;min-height:80px;display:flex;flex-direction:column;">
+      <h3>Events</h3>
+      <div id="log" style="flex:1;"></div>
+    </div>
+
+    <div id="sidebar-controls">
+      <button class="btn-secondary" id="btn-add-cpu"  onclick="addCpu()"    style="display:none">+ Add CPU</button>
+      <button class="btn-danger"    id="btn-rem-cpu"  onclick="removeCpu()" style="display:none">− Remove CPU</button>
+      <button class="btn-primary"   id="btn-start"    onclick="startGame()" style="display:none">Start game</button>
+      <button class="btn-danger"    id="btn-standup"  onclick="standUp()"   style="display:none">Stand up</button>
+      <button class="btn-danger"    id="btn-declwin"  onclick="declareWin()" style="display:none">Declare Win 🏆</button>
+      <button class="btn-secondary" id="btn-ankan"    onclick="doAnkan()"   style="display:none">Gong (self)</button>
+      <button class="btn-secondary" id="btn-shouminkan" onclick="doShouminkan()" style="display:none">Add to Gong</button>
+      <button class="btn-secondary" onclick="leaveGame()">← Leave</button>
+    </div>
+  </div>
+
+  <div id="board-area">
+    <div id="board">
+      <!-- Top opponent -->
+      <div class="seat-panel seat-top" id="seat-top">
+        <span class="seat-wind-badge" id="wind-top"></span>
+        <div class="seat-video" id="video-top"><div class="no-video-icon">🎥</div><div class="disconnected-overlay">disconnected</div></div>
+        <div class="player-name" id="name-top"></div>
+        <div class="hand" id="hand-top"></div>
+      </div>
+
+      <!-- Table: 4 wall rows surrounding discard area + side players -->
+      <div id="table-grid">
+        <!-- Left player + left wall -->
+        <div id="left-col">
+          <div class="seat-panel seat-left" id="seat-left">
+            <span class="seat-wind-badge" id="wind-left"></span>
+            <div class="side-seat-inner">
+              <div class="side-cam-col">
+                <div class="seat-video" id="video-left"><div class="no-video-icon">🎥</div><div class="disconnected-overlay">disconnected</div></div>
+                <div class="player-name" id="name-left"></div>
+              </div>
+              <div class="hand" id="hand-left"></div>
+            </div>
+          </div>
+          <div id="wall-left" class="wall-col"></div>
+        </div>
+
+        <!-- Center: wall-top, discards, wall-bottom -->
+        <div id="center-col" class="board-center">
+          <div id="wall-top" class="wall-row"></div>
+          <div id="discards"></div>
+          <div id="wall-bottom" class="wall-row"></div>
+        </div>
+
+        <!-- Right player + right wall -->
+        <div id="right-col">
+          <div id="wall-right" class="wall-col"></div>
+          <div class="seat-panel seat-right" id="seat-right">
+            <span class="seat-wind-badge" id="wind-right"></span>
+            <div class="side-seat-inner">
+              <div class="hand" id="hand-right"></div>
+              <div class="side-cam-col">
+                <div class="seat-video" id="video-right"><div class="no-video-icon">🎥</div><div class="disconnected-overlay">disconnected</div></div>
+                <div class="player-name" id="name-right"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- My seat: melds on left, cam+name+hand on right -->
+      <div id="my-row">
+        <div id="my-melds"></div>
+        <div class="seat-panel seat-bottom" id="seat-bottom">
+          <span class="seat-wind-badge" id="wind-bottom"></span>
+          <div class="seat-video" id="video-bottom"><div class="no-video-icon">🎥</div><div class="disconnected-overlay">disconnected</div></div>
+          <div class="player-name" id="name-bottom"></div>
+          <div id="hand-bottom"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="settlement-overlay">
+  <div class="settlement-box">
+    <h2 id="settle-title">Game Over</h2>
+    <div id="settle-transactions"></div>
+    <div class="balance-table" id="settle-balances"></div>
+    <div style="text-align:center;margin-top:18px;">
+      <button class="btn-secondary" onclick="el('settlement-overlay').classList.remove('show')">Close</button>
+    </div>
+  </div>
+</div>
+<div id="claim-bar">
+  <span class="claim-label" id="claim-label">Claim available:</span>
+  <button class="btn-primary"   id="btn-pong" onclick="doPong()" style="display:none">Pong</button>
+  <button class="btn-primary"   id="btn-gong" onclick="doGong()" style="display:none">Gong</button>
+  <span id="chi-select-area" style="display:none; align-items:center; gap:6px; flex-wrap:wrap;">
+    <span style="font-size:.78rem; color:var(--gold);">Chi — pick 2 tiles:</span>
+    <span id="chi-tile-options"></span>
+    <button class="btn-primary" id="btn-chi-confirm" onclick="doChi()" disabled>Chi</button>
+  </span>
+  <button class="btn-secondary" id="btn-skip" onclick="doSkip()" style="display:none">Skip</button>
+</div>
+<div id="toast"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+// ══════════════════════════════════════════════════════════
+//  State
+// ══════════════════════════════════════════════════════════
+const socket = io();
+let myName      = '';
+let myGameId    = null;
+let mySeatIndex = null;
+let gameState   = null;
+// Client-side tile order (drag-to-reorder). Overrides server order.
+let myHandOrder = []; // array of tile ids
+
+let callObj    = null;
+let chiSelected = []; // up to 2 tile ids chosen for chi
+let seatNameMap = {};
+
+const pathMatch    = location.pathname.match(/^\/game\/([a-z0-9-]+)$/i);
+const directGameId = pathMatch ? pathMatch[1] : null;
+
+// ══════════════════════════════════════════════════════════
+//  Screens
+// ══════════════════════════════════════════════════════════
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  el(id).classList.add('active');
+}
+
+// ══════════════════════════════════════════════════════════
+//  Entry
+// ══════════════════════════════════════════════════════════
+function identify() {
+  const name = el('input-name').value.trim();
+  if (!name) { showToast('Enter your name.'); return; }
+  myName = name;
+  socket.emit('identify', { name });
+  if (directGameId) socket.emit('join_game', { gameId: directGameId });
+  else show('screen-list');
+}
+document.addEventListener('DOMContentLoaded', () => {
+  const inp = el('input-name');
+  if (inp) inp.addEventListener('keydown', e => { if (e.key==='Enter') identify(); });
+});
+
+// ══════════════════════════════════════════════════════════
+//  Game list
+// ══════════════════════════════════════════════════════════
+function showCreateModal() { el('create-form').style.display='block'; }
+function hideCreateModal()  { el('create-form').style.display='none'; }
+function createGame() {
+  const name = el('input-game-name').value.trim();
+  socket.emit('create_game', { name: name || `${myName}'s game` });
+  hideCreateModal();
+}
+function joinGameFromList(gameId) { socket.emit('join_game', { gameId }); }
+
+function renderGameList(list) {
+  const c = el('games-container');
+  if (!list.length) { c.innerHTML='<div class="no-games">No games yet — create one!</div>'; return; }
+  c.innerHTML = '';
+  for (const g of list) {
+    const stateLabel = {waiting:'Waiting',playing:'Playing',finished:'Finished'}[g.state]||g.state;
+    const stateClass = {waiting:'state-waiting',playing:'state-playing',finished:'state-finished'}[g.state]||'';
+    const div = document.createElement('div');
+    div.className = 'game-row';
+    div.innerHTML = `<span class="game-row-name">${esc(g.name)}</span>
+      <span class="game-row-meta">${g.seatedCount}/4 seated · ${g.spectatorCount} watching</span>
+      <span class="game-row-state ${stateClass}">${stateLabel}</span>`;
+    div.onclick = () => joinGameFromList(g.id);
+    c.appendChild(div);
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+//  Invite link
+// ══════════════════════════════════════════════════════════
+function getBaseUrl() {
+  const v1 = el('ngrok-input')?.value.trim().replace(/\/$/, '');
+  const v2 = el('ngrok-input-game')?.value.trim().replace(/\/$/, '');
+  const ngrok = v2 || v1; // sidebar input takes priority when in-game
+  return (ngrok && ngrok.startsWith('http')) ? ngrok : location.origin;
+}
+function updateInviteLink() {
+  if (!myGameId) return;
+  el('invite-link-display').textContent = `${getBaseUrl()}/game/${myGameId}`;
+}
+function clearNgrok() { el('ngrok-input').value=''; updateInviteLink(); }
+function copyInviteLink() {
+  navigator.clipboard.writeText(el('invite-link-display').textContent)
+    .then(()=>showToast('Copied!','info'));
+}
+
+// ══════════════════════════════════════════════════════════
+//  Game actions
+// ══════════════════════════════════════════════════════════
+function addCpu()    { socket.emit('add_cpu',    { gameId:myGameId }); }
+function removeCpu() {
+  if (!gameState) return;
+  const seat = [...gameState.seats].reverse().find(s=>s.isComputer);
+  if (seat) socket.emit('remove_cpu', { gameId:myGameId, seatIndex:seat.index });
+}
+function startGame()  { socket.emit('start_game',  { gameId:myGameId }); }
+function standUp()    { socket.emit('stand_up',    { gameId:myGameId }); }
+function declareWin() { socket.emit('declare_win', { gameId:myGameId }); }
+function sitDown(seatIndex) { socket.emit('sit', { gameId:myGameId, seatIndex }); }
+
+function doPong() { socket.emit('pong_tile', { gameId: myGameId }); hideClaimBar(); }
+function doGong() { socket.emit('gong_discard', { gameId: myGameId }); hideClaimBar(); }
+function doAnkan() {
+  if (!gameState) return;
+  const opts = gameState.ankanOptions||[];
+  if (opts.length===1) { socket.emit('ankan',{gameId:myGameId,tileKey:opts[0]}); return; }
+  // Multiple options: pick first for now (could show picker)
+  if (opts.length>0) socket.emit('ankan',{gameId:myGameId,tileKey:opts[0]});
+}
+function doShouminkan() {
+  if (!gameState) return;
+  const tiles = gameState.shouminkanTiles||[];
+  if (tiles.length===1) { socket.emit('shouminkan',{gameId:myGameId,tileId:tiles[0].id}); return; }
+  if (tiles.length>0) socket.emit('shouminkan',{gameId:myGameId,tileId:tiles[0].id});
+}
+function doSkip() { socket.emit('skip_claim', { gameId: myGameId }); hideClaimBar(); }
+function doChi() {
+  if (chiSelected.length !== 2) return;
+  socket.emit('chi_tile', { gameId: myGameId, tileAId: chiSelected[0], tileBId: chiSelected[1] });
+  hideClaimBar(); chiSelected=[];
+}
+function hideClaimBar() {
+  el('claim-bar').classList.remove('show');
+  chiSelected=[];
+  el('chi-tile-options').innerHTML='';
+}
+function toggleChiTile(tileId, btnEl) {
+  if (chiSelected.includes(tileId)) {
+    chiSelected = chiSelected.filter(id=>id!==tileId);
+    btnEl.classList.remove('chosen');
+  } else if (chiSelected.length < 2) {
+    chiSelected.push(tileId);
+    btnEl.classList.add('chosen');
+  }
+  el('btn-chi-confirm').disabled = chiSelected.length !== 2;
+}
+
+function discard(tileId) {
+  if (mySeatIndex===null) { showToast("You're spectating."); return; }
+  if (!gameState || gameState.currentTurnIndex!==mySeatIndex) { showToast("Not your turn."); return; }
+  socket.emit('discard_tile', { gameId:myGameId, tileId });
+}
+
+function leaveGame() {
+  if (myGameId) socket.emit('leave_game', { gameId:myGameId });
+  myGameId=null; mySeatIndex=null; gameState=null; myHandOrder=[];
+  if (callObj) { callObj.leave(); callObj.destroy(); callObj=null; }
+  seatNameMap={};
+  el('game-over-banner').classList.remove('show');
+  show('screen-list');
+}
+
+// ══════════════════════════════════════════════════════════
+//  Socket events
+// ══════════════════════════════════════════════════════════
+socket.on('game_list', renderGameList);
+
+socket.on('joined_game', ({ gameId, mySeatIndex:seat }) => {
+  myGameId=gameId; mySeatIndex=seat; myHandOrder=[];
+  updateInviteLink();
+  show('screen-game');
+  // Render board immediately if we already have state (re-join / race)
+  if (gameState) renderBoard(gameState);
+});
+
+socket.on('sat_down',  ({ seatIndex }) => { mySeatIndex=seatIndex; myHandOrder=[]; if (gameState) renderBoard(gameState); else renderControls(); });
+socket.on('stood_up',  ()             => { mySeatIndex=null;       myHandOrder=[]; if (gameState) renderBoard(gameState); else renderControls(); });
+
+socket.on('game_update', state => {
+  gameState = state;
+  // Always sync seat and gameId from server (handles race conditions on join)
+  if (state.mySeatIndex !== undefined) mySeatIndex = state.mySeatIndex;
+  if (state.id && !myGameId) myGameId = state.id;
+  if (state.dailyRoomUrl && !callObj) initVideo(state.dailyRoomUrl);
+  renderClaimBar(state);
+
+  // Sync myHandOrder: add new tiles at end, remove discarded ones
+  if (state.myHand) {
+    const serverIds = state.myHand.map(t=>t.id);
+    // Keep existing order for tiles we already have
+    myHandOrder = myHandOrder.filter(id => serverIds.includes(id));
+    // Append any new tiles not yet in our order
+    for (const id of serverIds) {
+      if (!myHandOrder.includes(id)) myHandOrder.push(id);
+    }
+  }
+
+  renderBoard(state);
+});
+
+socket.on('tile_discarded', ({ playerName }) => addLog(`${playerName} discarded.`));
+socket.on('chat',       ({ msg })    => addLog(msg));
+socket.on('game_paused',({ reason }) => addLog(`⏸ ${reason}`));
+
+socket.on('game_over', ({ reason, winner, settlement, balances }) => {
+  const banner = el('game-over-banner');
+  const title = reason==='win'
+    ? (winner===myName ? '🏆 You Win!' : `${winner} Wins!`) : 'Draw!';
+  el('go-title').textContent = title;
+  el('go-msg').textContent = reason==='win'
+    ? (winner===myName ? 'Congratulations!' : 'Better luck next time.') : 'The wall ran out.';
+  banner.classList.add('show');
+  addLog(title);
+
+  // Show settlement overlay
+  if (settlement) {
+    el('settle-title').textContent = title;
+    const tx = el('settle-transactions');
+    tx.innerHTML = '';
+    if (settlement.results&&settlement.results.length) {
+      for (const r of settlement.results) {
+        const row = document.createElement('div');
+        row.className='settlement-row';
+        row.innerHTML=`<span class="from">${esc(r.from)}</span>
+          <span>pays ${esc(r.to)}</span>
+          <span class="amount">${r.amount} pts</span>`;
+        tx.appendChild(row);
+      }
+    } else {
+      tx.innerHTML='<div style="opacity:.55;font-size:.82rem;">No payments (draw)</div>';
+    }
+    if (balances) {
+      const bt = el('settle-balances');
+      bt.innerHTML='<div style="font-size:.7rem;color:rgba(201,168,76,.6);margin-bottom:4px;">Balances</div>';
+      for (const b of balances) {
+        const row=document.createElement('div'); row.className='bal-row';
+        const cls=b.balance>=0?'pos':'neg';
+        row.innerHTML=`<span>${esc(b.name||'?')}</span><span class="bal-val ${cls}">${b.balance}</span>`;
+        bt.appendChild(row);
+      }
+    }
+    el('settlement-overlay').classList.add('show');
+  }
+});
+
+socket.on('error', ({ message }) => showToast(message));
+
+// ══════════════════════════════════════════════════════════
+//  Render board
+// ══════════════════════════════════════════════════════════
+function seatPositions(mySeat) {
+  const wrap = i => ((i%4)+4)%4;
+  return { [mySeat]:'bottom',[wrap(mySeat+1)]:'left',[wrap(mySeat+2)]:'top',[wrap(mySeat+3)]:'right' };
+}
+function seatPositionsSpectator() { return {0:'bottom',1:'left',2:'top',3:'right'}; }
+
+function renderClaimBar(state) {
+  const bar = el('claim-bar');
+  const pd = state.pendingDiscard;
+  if (state.state !== 'claiming' || mySeatIndex === null || !pd || pd.seatIndex === mySeatIndex) {
+    bar.classList.remove('show'); return;
+  }
+  const canP    = state.canPong;
+  const canG    = state.canGong;
+  const chiOpts = state.chiOptions || [];
+  const canC    = chiOpts.length > 0;
+
+  bar.classList.add('show');
+  el('btn-pong').style.display = canP ? '' : 'none';
+  el('btn-gong').style.display = canG ? '' : 'none';
+  el('btn-skip').style.display = '';
+
+  const chiArea = el('chi-select-area');
+  if (canC) {
+    chiArea.style.display = 'flex';
+    // Build a flat unique set of tiles from all chi options
+    const chiTileIds = el('chi-tile-options');
+    chiTileIds.innerHTML = '';
+    chiSelected = [];
+    el('btn-chi-confirm').disabled = true;
+    const seen = new Set();
+    for (const [tA, tB] of chiOpts) {
+      for (const t of [tA, tB]) {
+        if (seen.has(t.id)) continue;
+        seen.add(t.id);
+        const tEl = makeTile(t, false);
+        tEl.classList.add('claim-tile-select');
+        tEl.style.width  = '40px';
+        tEl.style.height = '54px';
+        tEl.querySelector('.si').style.fontSize = '1.2rem';
+        tEl.onclick = () => toggleChiTile(t.id, tEl);
+        chiTileIds.appendChild(tEl);
+      }
+    }
+  } else {
+    chiArea.style.display = 'none';
+  }
+}
+
+// ── Wall: 4 rows of face-down tiles ─────────────────────
+function renderWall(wallCount) {
+  const total = wallCount || 0;
+  // Split evenly across 4 sides
+  const perSide = Math.floor(total / 4);
+  const extra   = total % 4;
+  const counts = {
+    top:    perSide + (extra > 0 ? 1 : 0),
+    right:  perSide + (extra > 1 ? 1 : 0),
+    bottom: perSide + (extra > 2 ? 1 : 0),
+    left:   perSide,
+  };
+  for (const [side, count] of Object.entries(counts)) {
+    const rowEl = el(`wall-${side}`);
+    if (!rowEl) continue;
+    rowEl.innerHTML = '';
+    for (let i = 0; i < count; i++) {
+      const t = document.createElement('div');
+      t.className = 'wall-tile';
+      rowEl.appendChild(t);
+    }
+  }
+}
+
+function renderBoard(state) {
+  if (!el('screen-game').classList.contains('active')) show('screen-game');
+
+  el('sidebar-game-title').textContent = state.name||'';
+  // wall rendered as border via canvas
+  renderWall(state.wallCount);
+  // Wildcard
+  const wcBox = el('sidebar-wildcard');
+  const wcDisplay = el('wildcard-tile-display');
+  if (state.wildcard) {
+    wcBox.style.display = '';
+    wcDisplay.innerHTML = '';
+    const wt = makeTile(state.wildcard, false);
+    wt.classList.add('wildcard-tile');
+    wcDisplay.appendChild(wt);
+  } else {
+    wcBox.style.display = 'none';
+  }
+
+  const posMap = mySeatIndex!==null ? seatPositions(mySeatIndex) : seatPositionsSpectator();
+  seatNameMap = {};
+
+  for (const seat of state.seats) {
+    const pos = posMap[seat.index];
+    renderSeat(pos, seat, seat.index===mySeatIndex, seat.index===state.currentTurnIndex, state.state);
+    if (seat.name) seatNameMap[seat.name] = pos;
+  }
+
+  const cur = state.seats[state.currentTurnIndex];
+  const isMyTurn = state.currentTurnIndex===mySeatIndex;
+  el('sidebar-turn').textContent = state.state==='playing'
+    ? (isMyTurn ? '⭐ Your turn' : `${cur?.name||'?'}'s turn`)
+    : (state.state==='waiting' ? 'Waiting to start…' : '');
+
+  const dp = el('discards');
+  if (!dp) return;
+  dp.innerHTML='';
+  const pendingId = state.pendingDiscard?.tile?.id;
+  for (const tile of state.discards||[]) {
+    const t=makeTile(tile,false); t.classList.add('disc');
+    if (tile.id === pendingId) t.classList.add('disc-pending');
+    dp.appendChild(t);
+  }
+
+  const sl = el('spectator-list');
+  sl.innerHTML='';
+  for (const sp of state.spectators||[]) {
+    const li=document.createElement('li'); li.textContent=sp.name; sl.appendChild(li);
+  }
+
+  renderControls();
+  attachAllVideoTracks();
+}
+
+function renderSeat(pos, seat, isMe, isMyTurn, gsState) {
+  const panel  = el(`seat-${pos}`);
+  const nameEl = el(`name-${pos}`);
+  const windEl = el(`wind-${pos}`);
+  const windKanji = { East:'東', South:'南', West:'西', North:'北' };
+  windEl.textContent = windKanji[seat.seatWind] || seat.seatWind;
+
+  const occupied = seat.socketId || seat.isComputer;
+  panel.classList.toggle('active-turn', isMyTurn && !!occupied);
+  panel.classList.toggle('empty-seat',  !occupied);
+
+  // Remove stale sit button
+  panel.querySelector('.claim-seat-btn')?.remove();
+
+  if (!occupied) {
+    nameEl.textContent='Empty';
+    // Clear hand for this pos
+    const handEl = pos==='bottom' ? el('hand-bottom') : el(`hand-${pos}`);
+    if (handEl) handEl.innerHTML='';
+    if (mySeatIndex===null && (gsState==='waiting' || gsState==='playing' || gsState==='claiming')) {
+      const btn=document.createElement('button');
+      btn.className='btn-sit claim-seat-btn'; btn.textContent='Sit here';
+      btn.onclick=()=>sitDown(seat.index);
+      panel.appendChild(btn);
+    }
+    return;
+  }
+
+  nameEl.textContent = seat.name+(isMe?' (you)':'')+(seat.isComputer?' 🤖':'');
+
+  if (isMe) {
+    renderMyHand(gameState?.myHand||[], gsState, isMyTurn);
+  } else {
+    const handEl = el(`hand-${pos}`);
+    if (!handEl) return;
+    handEl.innerHTML='';
+    for (let i=0;i<seat.handCount;i++) {
+      const d=document.createElement('div');
+      d.className='tile fd sm'; handEl.appendChild(d);
+    }
+  }
+  // Melds — bottom seat melds go to #my-melds sidebar, others go in panel
+  const meldsTarget = (pos==='bottom') ? el('my-melds') : panel;
+  let meldsEl = meldsTarget ? meldsTarget.querySelector('.melds') : null;
+  if (!meldsEl && meldsTarget) { meldsEl=document.createElement('div'); meldsEl.className='melds'; meldsTarget.appendChild(meldsEl); }
+  if (meldsEl) meldsEl.innerHTML='';
+  for (const meld of seat.melds||[]) {
+    const meldDiv = document.createElement('div');
+    meldDiv.className = 'meld';
+    const lbl = document.createElement('span');
+    const typeLabel = {pong:'P',chi:'C',gong:'G',ankan:'G',shouminkan:'G'}[meld.type]||'?';
+    lbl.className='meld-label'; lbl.textContent=typeLabel;
+    meldDiv.appendChild(lbl);
+    for (const t of meld.tiles) {
+      const hidden = meld.type==='ankan' && meld.tiles.indexOf(t)===0; // hide 1st tile of ankan
+      const tEl = hidden ? makeFaceDownMini() : makeTile(t, false);
+      tEl.style.width='24px'; tEl.style.height='32px';
+      const si=tEl.querySelector('.si'); if(si) si.style.fontSize='.85rem';
+      const tv=tEl.querySelector('.tv'); if(tv) tv.style.display='none';
+      meldDiv.appendChild(tEl);
+    }
+    meldsEl.appendChild(meldDiv);
+  }
+  // Flowers
+  let flowersEl = panel.querySelector('.flowers');
+  if (!flowersEl) { flowersEl=document.createElement('div'); flowersEl.className='flowers'; panel.appendChild(flowersEl); }
+  flowersEl.innerHTML='';
+  for (const f of seat.flowers||[]) {
+    const span=document.createElement('span'); span.className='flower-tile';
+    span.textContent=flowerLabel(f); flowersEl.appendChild(span);
+  }
+  // Balance
+  let balEl = panel.querySelector('.balance-badge');
+  if (!balEl) { balEl=document.createElement('div'); balEl.className='balance-badge'; panel.appendChild(balEl); }
+  if (seat.balance!==undefined) {
+    balEl.textContent=`${seat.balance} pts`;
+    balEl.className='balance-badge '+(seat.balance>=0?'positive':'negative');
+  }
+}
+
+// ── My hand: ordered, single row, draggable ──────────────
+function renderMyHand(serverHand, gsState, isMyTurn) {
+  const container = el('hand-bottom');
+  container.innerHTML = '';
+  if (!serverHand.length) return;
+
+  const canDiscard = isMyTurn && gsState === 'playing';
+  const byId = Object.fromEntries(serverHand.map(t => [t.id, t]));
+  const ordered = myHandOrder.map(id => byId[id]).filter(Boolean);
+
+  for (const tile of ordered) {
+    const tEl = makeTile(tile, canDiscard);
+    tEl.dataset.tileId = tile.id;
+    tEl.addEventListener('pointerdown', onPointerDown);
+    container.appendChild(tEl);
+  }
+}
+
+// ── Pointer-based drag: reorder + discard-to-center ─────
+let pointerDragState = null;
+
+function onPointerDown(e) {
+  if (e.button !== 0) return;
+  const srcEl = e.currentTarget;
+  const srcId = srcEl.dataset.tileId;
+  if (!srcId) return;
+
+  e.preventDefault();
+  srcEl.setPointerCapture(e.pointerId);
+
+  const rect = srcEl.getBoundingClientRect();
+  const clone = srcEl.cloneNode(true);
+  clone.style.cssText = `
+    position:fixed; pointer-events:none; z-index:999;
+    width:${rect.width}px; height:${rect.height}px;
+    left:${rect.left}px; top:${rect.top}px;
+    opacity:.88; transition:none; will-change:transform;
+    box-shadow:4px 10px 24px rgba(0,0,0,.65);
+    transform:scale(1.1) translateY(-8px);
+  `;
+  document.body.appendChild(clone);
+  srcEl.classList.add('dragging-source');
+
+  pointerDragState = {
+    srcId, srcEl, clone,
+    startX: e.clientX, startY: e.clientY,
+    originLeft: rect.left, originTop: rect.top,
+    insertBeforeId: null,
+    overDiscard: false,
+  };
+
+  // Listen on document so coordinates are always viewport-relative
+  // and we don't lose events when pointer leaves the source element
+  document.addEventListener('pointermove',   onPointerMove);
+  document.addEventListener('pointerup',     onPointerUp);
+  document.addEventListener('pointercancel', cancelDrag);
+}
+
+function clearGaps() {
+  el('hand-bottom').querySelectorAll('[data-tile-id]')
+    .forEach(t => t.classList.remove('gap-before','gap-after'));
+  const centerColClr = el('center-col'); if (centerColClr) centerColClr.classList.remove('drop-target');
+}
+
+// Helper: is pointer over the discard zone (board area above my hand)?
+function isOverDiscardZone(clientX, clientY) {
+  const myHand = el('hand-bottom');
+  const boardArea = el('board-area');
+  const hr = myHand    ? myHand.getBoundingClientRect()    : null;
+  const br = boardArea ? boardArea.getBoundingClientRect() : null;
+  if (!hr || !br) return false;
+  // Discard if pointer is above the hand row and within the board panel
+  return clientY < hr.top &&
+    clientX >= br.left && clientX <= br.right;
+}
+
+function onPointerMove(e) {
+  const s = pointerDragState; if (!s) return;
+
+  // Move clone via transform (GPU-accelerated)
+  const dx = e.clientX - s.startX;
+  const dy = e.clientY - s.startY;
+  s.clone.style.transform = `scale(1.1) translate(${dx}px, ${dy - 8}px)`;
+
+  clearGaps();
+
+  const overDiscard = isOverDiscardZone(e.clientX, e.clientY);
+  const centerCol = el('center-col');
+  if (overDiscard) {
+    if (centerCol) centerCol.classList.add('drop-target');
+    s.overDiscard    = true;
+    s.insertBeforeId = null;
+    return;
+  }
+  s.overDiscard = false;
+  if (centerCol) centerCol.classList.remove('drop-target');
+
+  // Find insertion point in hand by x position
+  const container = el('hand-bottom');
+  const tiles = [...container.querySelectorAll('[data-tile-id]')]
+    .filter(t => t !== s.srcEl);
+  let insertBeforeId = null;
+  for (const t of tiles) {
+    const r = t.getBoundingClientRect();
+    if (e.clientX < r.left + r.width / 2) {
+      insertBeforeId = t.dataset.tileId;
+      break;
+    }
+  }
+  s.insertBeforeId = insertBeforeId;
+
+  if (insertBeforeId) {
+    const targetTile = container.querySelector(`[data-tile-id="${insertBeforeId}"]`);
+    if (targetTile) {
+      targetTile.classList.add('gap-before');
+      const prev = targetTile.previousElementSibling;
+      if (prev && prev !== s.srcEl) prev.classList.add('gap-after');
+    }
+  } else if (tiles.length) {
+    const last = tiles[tiles.length - 1];
+    if (last && last !== s.srcEl) last.classList.add('gap-after');
+  }
+}
+
+function onPointerUp(e) {
+  const s = pointerDragState; if (!s) return;
+
+  const overDiscard = s.overDiscard || isOverDiscardZone(e.clientX, e.clientY);
+  const isMyTurn = gameState?.currentTurnIndex === mySeatIndex;
+  const active = gameState?.state === 'playing' || gameState?.state === 'claiming';
+
+  if (overDiscard) {
+    if (isMyTurn && active) {
+      cancelDrag();
+      discard(s.srcId);
+      return;
+    }
+  } else {
+    // Reorder
+    const srcIdx = myHandOrder.indexOf(s.srcId);
+    if (srcIdx !== -1) {
+      myHandOrder.splice(srcIdx, 1);
+      if (s.insertBeforeId) {
+        const toIdx = myHandOrder.indexOf(s.insertBeforeId);
+        if (toIdx !== -1) myHandOrder.splice(toIdx, 0, s.srcId);
+        else myHandOrder.push(s.srcId);
+      } else {
+        myHandOrder.push(s.srcId); // drop at end
+      }
+      socket.emit('reorder_hand', { gameId: myGameId, tileIds: [...myHandOrder] });
+    }
+  }
+
+  cancelDrag();
+  if (gameState?.myHand)
+    renderMyHand(gameState.myHand, gameState.state, gameState.currentTurnIndex === mySeatIndex);
+}
+
+function cancelDrag() {
+  const s = pointerDragState; if (!s) return;
+  clearGaps();
+  s.clone.remove();
+  s.srcEl.classList.remove('dragging-source');
+  document.removeEventListener('pointermove',   onPointerMove);
+  document.removeEventListener('pointerup',     onPointerUp);
+  document.removeEventListener('pointercancel', cancelDrag);
+  pointerDragState = null;
+}
+
+// ══════════════════════════════════════════════════════════
+//  Controls
+// ══════════════════════════════════════════════════════════
+function renderControls() {
+  if (!gameState) return;
+  const seated   = mySeatIndex!==null;
+  const waiting  = gameState.state==='waiting';
+  const playing  = gameState.state==='playing';
+  const cpuCount   = gameState.seats.filter(s=>s.isComputer).length;
+  const emptyCount = gameState.seats.filter(s=>!s.socketId&&!s.isComputer).length;
+  el('btn-add-cpu').style.display = seated&&waiting&&emptyCount>0   ? '':'none';
+  el('btn-rem-cpu').style.display = seated&&waiting&&cpuCount>0     ? '':'none';
+  el('btn-start').style.display   = seated&&waiting&&emptyCount===0 ? '':'none';
+  const active = playing || gameState.state==='claiming';
+  el('btn-standup').style.display = seated&&active ? '':'none';
+  el('btn-declwin').style.display = seated&&active ? '':'none';
+  const isMyTurnNow = playing && gameState.currentTurnIndex===mySeatIndex;
+  el('btn-ankan').style.display = isMyTurnNow&&(gameState.ankanOptions||[]).length>0 ? '':'none';
+  el('btn-shouminkan').style.display = isMyTurnNow&&(gameState.shouminkanTiles||[]).length>0 ? '':'none';
+}
+
+// ══════════════════════════════════════════════════════════
+//  Tiles
+// ══════════════════════════════════════════════════════════
+function tileEmoji(tile) {
+  const man=['🀇','🀈','🀉','🀊','🀋','🀌','🀍','🀎','🀏'];
+  const pin=['🀙','🀚','🀛','🀜','🀝','🀞','🀟','🀠','🀡'];
+  const sou=['🀐','🀑','🀒','🀓','🀔','🀕','🀖','🀗','🀘'];
+  const winds={East:'🀀',South:'🀁',West:'🀂',North:'🀃'};
+  const dragons={Haku:'白',Hatsu:'發',Chun:'中'};
+  if (tile.suit==='wind')   return winds[tile.value]  ||'🀫';
+  if (tile.suit==='dragon') return dragons[tile.value]||'🀫';
+  return ({man,pin,sou}[tile.suit]||[])[tile.value-1] ||'🀫';
+}
+function makeFaceDownMini() {
+  const d=document.createElement('div');
+  d.className='tile fd'; return d;
+}
+function flowerLabel(f) {
+  const map={
+    flower_plum:'梅',flower_orchid:'蘭',
+    flower_chrysanthemum:'菊',flower_bamboo:'竹',
+    season_spring:'春',season_summer:'夏',
+    season_autumn:'秋',season_winter:'冬',
+  };
+  return map[f.value]||f.value;
+}
+function makeTile(tile, selectable) {
+  const d=document.createElement('div');
+  d.className=`tile ${tile.suit}${selectable?' sel':''}`;
+  const showVal = (tile.suit==='man'||tile.suit==='pin'||tile.suit==='sou');
+  d.innerHTML=`<span class="si">${tileEmoji(tile)}</span>${showVal?`<span class="tv">${tile.value}</span>`:''}`;
+  if (selectable) { d.onclick=()=>discard(tile.id); d.title='Discard'; }
+  return d;
+}
+
+// ══════════════════════════════════════════════════════════
+//  Video
+// ══════════════════════════════════════════════════════════
+function initVideo(roomUrl) {
+  callObj = window.DailyIframe.createCallObject();
+  callObj.on('participant-joined',  e=>attachVideoTrack(e.participant));
+  callObj.on('participant-updated', e=>attachVideoTrack(e.participant));
+  callObj.on('participant-left',    e=>clearVideoSlot(e.participant.user_name));
+  callObj.join({ url:roomUrl, userName:myName });
+}
+function attachVideoTrack(participant) {
+  const name=participant.user_name, pos=seatNameMap[name];
+  if (!pos) return;
+  const track=participant.tracks?.video?.persistentTrack;
+  if (!track) return;
+  const box=el(`video-${pos}`); if (!box) return;
+  let vid=box.querySelector('video');
+  if (!vid) {
+    vid=document.createElement('video');
+    vid.autoplay=true; vid.playsInline=true; vid.muted=(pos==='bottom');
+    box.appendChild(vid);
+  }
+  vid.srcObject=new MediaStream([track]);
+  box.classList.add('has-video');
+}
+function clearVideoSlot(name) {
+  const pos=seatNameMap[name]; if (!pos) return;
+  const box=el(`video-${pos}`); if (!box) return;
+  const vid=box.querySelector('video'); if (vid) vid.remove();
+  box.classList.remove('has-video');
+}
+function attachAllVideoTracks() {
+  if (!callObj) return;
+  const parts=callObj.participants();
+  for (const id in parts) attachVideoTrack(parts[id]);
+}
+
+// ══════════════════════════════════════════════════════════
+//  Utilities
+// ══════════════════════════════════════════════════════════
+function el(id) { return document.getElementById(id); }
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function addLog(msg) {
+  const log=el('log'), p=document.createElement('p');
+  p.textContent=msg; log.appendChild(p); log.scrollTop=log.scrollHeight;
+}
+let toastTimer;
+function showToast(msg,type) {
+  const t=el('toast'); t.textContent=msg;
+  t.style.background=type==='info'?'#1a6640':'#9b2020';
+  t.classList.add('show'); clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>t.classList.remove('show'),2800);
+}
+</script>
+</body>
+</html>
